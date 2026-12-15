@@ -9,6 +9,8 @@
   <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5/papaparse.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <!-- Excel(.xlsx) 直接読み込み用。公式CDNの0.20系（npm版0.18.5は既知の脆弱性あり） -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; }
@@ -174,6 +176,7 @@
       border-color: rgba(255,255,255,0.6);
     }
 
+    .btn-upload[hidden] { display: none; }
     #csvFile { display: none; }
 
     #fileName {
@@ -395,6 +398,89 @@
       font-weight: 600;
       color: #0078d4;
     }
+
+    /* ─── 期限アラート ─── */
+    #deadline {
+      display: none;
+      padding: 20px 32px 28px;
+      height: calc(100vh - 52px);
+      overflow-y: auto;
+      background: #f0f2f5;
+    }
+    .dl-who {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 6px 0 16px;
+    }
+    .dl-who button {
+      font: inherit;
+      font-size: 12px;
+      padding: 4px 12px;
+      border-radius: 16px;
+      border: 1px solid #d0d7e2;
+      background: white;
+      color: #444;
+      cursor: pointer;
+    }
+    .dl-who button.active { background: #0078d4; border-color: #0078d4; color: white; }
+    .dl-who button .n { opacity: .7; margin-left: 4px; font-size: 11px; }
+    .dl-cols {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+      align-items: start;
+    }
+    .dl-col {
+      background: white;
+      border-radius: 10px;
+      box-shadow: 0 1px 6px rgba(0,0,0,0.08);
+      overflow: hidden;
+      border-top: 4px solid var(--dl-c);
+    }
+    .dl-col-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 16px 10px;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .dl-col-head i { color: var(--dl-c); font-size: 16px; }
+    .dl-col-head .t { font-size: 14px; font-weight: 700; color: #1a1a2e; }
+    .dl-col-head .range { font-size: 11px; color: #888; }
+    .dl-col-head .cnt {
+      margin-left: auto;
+      background: var(--dl-bg);
+      color: var(--dl-c);
+      font-weight: 700;
+      font-size: 13px;
+      padding: 2px 10px;
+      border-radius: 14px;
+    }
+    .dl-list { max-height: calc(100vh - 260px); overflow-y: auto; }
+    .dl-item {
+      display: grid;
+      grid-template-columns: 74px 1fr auto;
+      gap: 4px 10px;
+      align-items: center;
+      padding: 8px 16px;
+      border-bottom: 1px solid #f4f4f4;
+      font-size: 12px;
+    }
+    .dl-item:last-child { border-bottom: none; }
+    .dl-date { font-weight: 700; color: #333; line-height: 1.2; }
+    .dl-date small { display: block; font-weight: 600; font-size: 10.5px; color: var(--dl-c); }
+    .dl-main { min-width: 0; }
+    .dl-task { font-weight: 600; color: #1a1a2e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dl-task .bi-flag-fill { color: #8764b8; margin-right: 4px; }
+    .dl-path { font-size: 10.5px; color: #999; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dl-side { text-align: right; white-space: nowrap; }
+    .dl-who-tag { display: block; font-size: 11px; color: #555; }
+    .dl-prog { font-weight: 700; color: #0078d4; }
+    .dl-empty { padding: 18px 16px; color: #999; font-size: 12px; }
+    .dl-col.over  { --dl-c: #e03131; --dl-bg: #fdecec; }
+    .dl-col.this  { --dl-c: #e67700; --dl-bg: #fff4e0; }
+    .dl-col.next  { --dl-c: #0078d4; --dl-bg: #e8f0fe; }
 
     /* ─── 負荷グラフ ─── */
     #load {
@@ -676,14 +762,20 @@
   <button class="tab-btn" id="tabSummary" onclick="showTab('summary')">
     <i class="bi bi-people-fill"></i> TASK SUMMARY
   </button>
+  <button class="tab-btn" id="tabDeadline" onclick="showTab('deadline')">
+    <i class="bi bi-alarm-fill"></i> 期限
+  </button>
   <button class="tab-btn" id="tabHelp" onclick="showTab('help')">
     <i class="bi bi-question-circle-fill"></i> 使い方
   </button>
   <div class="divider"></div>
-  <label class="btn-upload" for="csvFile">
-    <i class="bi bi-upload"></i> LOAD CSV
-  </label>
-  <input type="file" id="csvFile" accept=".csv">
+  <button type="button" class="btn-upload" id="btnLoad" title="管理表の CSV または Excel(.xlsx) を読み込み">
+    <i class="bi bi-upload"></i> LOAD FILE
+  </button>
+  <button type="button" class="btn-upload" id="btnReload" hidden title="前回のファイルを読み込み直す">
+    <i class="bi bi-arrow-clockwise"></i> 再読込
+  </button>
+  <input type="file" id="csvFile" accept=".csv,.xlsx">
   <span id="fileName"><i class="bi bi-info-circle" style="margin-right:3px;"></i>SAMPLE</span>
 </div>
 
@@ -715,6 +807,7 @@
 <div id="vis"></div>
 <div id="summary"></div>
 <div id="load"></div>
+<div id="deadline"></div>
 <div id="help"></div>
 
 <div id="loading">
@@ -4636,14 +4729,17 @@
     document.getElementById('vis').style.display     = tab === 'gantt'   ? 'block' : 'none';
     document.getElementById('summary').style.display = tab === 'summary' ? 'block' : 'none';
     document.getElementById('load').style.display    = tab === 'summary' ? 'block' : 'none';
+    document.getElementById('deadline').style.display = tab === 'deadline' ? 'block' : 'none';
     document.getElementById('help').style.display    = tab === 'help'    ? 'block' : 'none';
-    // 絞り込みバーは ガント／サマリー のときだけ表示
+    // 絞り込みバーは 使い方 以外で表示（期限タブにも絞り込みが効く）
     document.getElementById('filterBar').style.display = (tab === 'help') ? 'none' : 'flex';
     document.getElementById('tabGantt').classList.toggle('active',   tab === 'gantt');
     document.getElementById('tabSummary').classList.toggle('active', tab === 'summary');
+    document.getElementById('tabDeadline').classList.toggle('active', tab === 'deadline');
     document.getElementById('tabHelp').classList.toggle('active',    tab === 'help');
     if (tab === 'help') renderHelp();
     if (tab === 'summary' && lastData) { renderSummary(lastData); renderLoad(lastData); }
+    if (tab === 'deadline' && lastData) renderDeadline(lastData);
   }
 
   // ─── カラーパレット ───────────────────────────────────────────────────
@@ -4955,33 +5051,33 @@
         <!-- ① CSVの読み込み方 -->
         <div class="help-card">
           <div class="help-card-header">
-            <i class="bi bi-upload"></i> CSVの読み込み方
+            <i class="bi bi-upload"></i> データの読み込み方
           </div>
           <div class="help-card-body">
             <div class="help-step">
               <div class="step-num">1</div>
               <div class="step-body">
-                <div class="step-title">SharePointからCSVをダウンロード</div>
-                <div class="step-desc">SharePointのファイル一覧で <strong>プロジェクト管理表.csv</strong> を右クリック → 「ダウンロード」</div>
+                <div class="step-title">管理表のExcel（.xlsx）を用意</div>
+                <div class="step-desc">SharePointの <strong>プロジェクト管理表.xlsx</strong> をダウンロード。OneDriveで同期しているフォルダのファイルならそのままでOK。<strong>CSVへの書き出しは不要</strong>です（CSVも引き続き読めます）。</div>
               </div>
             </div>
             <div class="help-step">
               <div class="step-num">2</div>
               <div class="step-body">
-                <div class="step-title">「CSVを読み込む」ボタンをクリック</div>
-                <div class="step-desc">画面上部のボタンをクリックして、ダウンロードしたCSVファイルを選択します。</div>
+                <div class="step-title">「LOAD FILE」ボタンで選ぶ</div>
+                <div class="step-desc">画面上部のボタンからファイルを選択。ヘッダーにファイル名と<strong>最終更新日時</strong>が出るので、古いデータでないか確認できます。</div>
               </div>
             </div>
             <div class="help-step">
               <div class="step-num">3</div>
               <div class="step-body">
-                <div class="step-title">ガントチャートが更新される</div>
-                <div class="step-desc">最新のデータでチャートが表示されます。</div>
+                <div class="step-title">2回目からは「再読込」1クリック</div>
+                <div class="step-desc">Edge / Chrome で直接開いた場合、前回のファイルを覚えて <strong>「再読込」</strong> ボタンが出ます。同期フォルダのファイルなら押すだけで最新に（初回だけ読み取りの許可を確認されます）。Teamsタブ内では出ないので、毎回「LOAD FILE」で選んでください。</div>
               </div>
             </div>
             <div class="help-tip">
               <i class="bi bi-lightbulb-fill"></i>
-              <span>文字化けする場合は、ExcelでCSVを保存し直す際に <strong>「CSV UTF-8（コンマ区切り）」</strong> を選んでください。</span>
+              <span>CSVで文字化けする場合は、Excelの方を読み込むのが確実です（CSVなら保存時に <strong>「CSV UTF-8（コンマ区切り）」</strong> を選択）。</span>
             </div>
           </div>
         </div>
@@ -5067,7 +5163,7 @@
           <div class="help-card-body">
             <div class="faq-item">
               <div class="faq-q"><i class="bi bi-question-circle-fill"></i>文字化けして表示される</div>
-              <div class="faq-a"><i class="bi bi-check-circle-fill"></i>ExcelでCSVを保存する際、「CSV UTF-8（コンマ区切り）」を選んでください。「CSV（コンマ区切り）」とは別のメニューです。</div>
+              <div class="faq-a"><i class="bi bi-check-circle-fill"></i>Excel（.xlsx）を直接読み込めば文字化けは起きません。CSVを使う場合は、保存時に「CSV UTF-8（コンマ区切り）」を選んでください。「CSV（コンマ区切り）」とは別のメニューです。</div>
             </div>
             <div class="faq-item">
               <div class="faq-q"><i class="bi bi-question-circle-fill"></i>CSVを読み込んでも表示が変わらない</div>
@@ -5088,7 +5184,11 @@
             </div>
             <div class="faq-item">
               <div class="faq-q"><i class="bi bi-question-circle-fill"></i>特定のタスクだけ見たい（絞り込み）</div>
-              <div class="faq-a"><i class="bi bi-check-circle-fill"></i>画面上部の <b>絞り込みバー</b>を使います。<b>category / project / type / phase</b> はボタンを押すと候補（CSVの値）が出て、<b>チェックで複数選択</b>できます（同じ項目内で複数選ぶとその<b>どれか</b>に一致、項目をまたぐと<b>両方</b>に一致で絞られます）。選択数はボタンの数字バッジで分かります。<b>task</b> は入力欄で検索（候補からも選択可）。ほかに <b>難易度</b>（VL〜VH 複数可）と <b>期間</b>（開始〜終了に重なるタスク）。<b>ガントとタスクサマリーの両方</b>に反映され、「クリア」で全解除。</div>
+              <div class="faq-a"><i class="bi bi-check-circle-fill"></i>画面上部の <b>絞り込みバー</b>を使います。<b>category / project / type / phase</b> はボタンを押すと候補（CSVの値）が出て、<b>チェックで複数選択</b>できます（同じ項目内で複数選ぶとその<b>どれか</b>に一致、項目をまたぐと<b>両方</b>に一致で絞られます）。選択数はボタンの数字バッジで分かります。<b>task</b> は入力欄で検索（候補からも選択可）。ほかに <b>難易度</b>（VL〜VH 複数可）と <b>期間</b>（開始〜終了に重なるタスク）。<b>ガント・タスクサマリー・期限の各タブ</b>に反映され、「クリア」で全解除。</div>
+            </div>
+            <div class="faq-item">
+              <div class="faq-q"><i class="bi bi-question-circle-fill"></i>今週・来週やること／遅れているものを知りたい（期限タブ）</div>
+              <div class="faq-a"><i class="bi bi-check-circle-fill"></i><b>期限</b>タブを開きます。未完了（進捗100%未満）のタスクを END 日で <b>締め切り超過</b>（END が昨日以前）／<b>今週</b>（今日〜今週日曜）／<b>来週</b>（来週月〜日）に振り分けて表示します。上の担当者ボタンで人ごとに切替できます。担当者が「参考」の行と、日付の過ぎたマイルストーンは出しません。完了したら進捗を100%にすると一覧から消えます。</div>
             </div>
             <div class="faq-item">
               <div class="faq-q"><i class="bi bi-question-circle-fill"></i>チャートが見切れている</div>
@@ -5211,6 +5311,89 @@
     document.getElementById('summary').innerHTML = html;
   }
 
+  // ─── 期限アラート（超過／今週／来週） ───────────────────────────────────
+  // 週は月曜〜日曜。未完了(進捗<100%)のタスクを end 日で3つに振り分ける。
+  // マイルストーンは超過に入れない（進捗を更新しない運用のため）、今週・来週にだけ表示。
+  let deadlineWho = '';   // 担当者の絞り込み（''=全員）
+  function renderDeadline(data) {
+    const DAY = 86400000;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const mon = new Date(today.getTime() - ((today.getDay() + 6) % 7) * DAY);   // 今週の月曜
+    const thisEnd = new Date(mon.getTime() + 6 * DAY);                          // 今週の日曜
+    const nextMon = new Date(mon.getTime() + 7 * DAY);
+    const nextEnd = new Date(mon.getTime() + 13 * DAY);
+    const WD = ['日','月','火','水','木','金','土'];
+    const md = d => `${d.getMonth() + 1}/${d.getDate()}`;
+    const mdw = d => `${md(d)}(${WD[d.getDay()]})`;
+
+    const buckets = { over: [], this: [], next: [] };
+    data.forEach(d => {
+      if ((d.assignee || '') === '参考') return;
+      const comp = parseInt(d.completion) || 0;
+      if (comp >= 100) return;
+      const e = new Date(d.end);
+      if (isNaN(e)) return;
+      const end = new Date(e.getFullYear(), e.getMonth(), e.getDate());
+      const item = { d, end, comp, days: Math.round((end - today) / DAY) };
+      if (end < today) { if (d.milestone !== true) buckets.over.push(item); }
+      else if (end <= thisEnd) buckets.this.push(item);
+      else if (end >= nextMon && end <= nextEnd) buckets.next.push(item);
+    });
+
+    // 担当者ボタン（3区分の合計件数つき）
+    const all = [...buckets.over, ...buckets.this, ...buckets.next];
+    const whoCount = {};
+    all.forEach(it => { const w = it.d.assignee || '(未設定)'; whoCount[w] = (whoCount[w] || 0) + 1; });
+    if (deadlineWho && !whoCount[deadlineWho]) deadlineWho = '';
+    const whoBtns = [['', '全員', all.length], ...Object.entries(whoCount).sort((a, b) => b[1] - a[1]).map(([w, n]) => [w, w, n])]
+      .map(([v, label, n]) => `<button type="button" data-who="${esc(v)}" class="${v === deadlineWho ? 'active' : ''}">${esc(label)}<span class="n">${n}</span></button>`).join('');
+
+    const pick = list => deadlineWho ? list.filter(it => (it.d.assignee || '(未設定)') === deadlineWho) : list;
+    const row = (it, kind) => {
+      const d = it.d;
+      const sub = kind === 'over' ? `${-it.days}日超過` : it.days === 0 ? '今日' : `あと${it.days}日`;
+      const path = [d.category, d.project, d.type, d.phase].filter(v => v && v !== '(未分類)').map(v => esc(String(v))).join(' / ');
+      return `
+        <div class="dl-item">
+          <div class="dl-date">${mdw(it.end)}<small>${sub}</small></div>
+          <div class="dl-main">
+            <div class="dl-task" title="${esc(String(d.task || ''))}">${d.milestone === true ? '<i class="bi bi-flag-fill"></i>' : ''}${esc(String(d.task || ''))}</div>
+            <div class="dl-path" title="${path}">${path}</div>
+          </div>
+          <div class="dl-side"><span class="dl-who-tag">${esc(String(d.assignee || '(未設定)'))}</span>${d.milestone === true ? '' : `<span class="dl-prog">${it.comp}%</span>`}</div>
+        </div>`;
+    };
+    const col = (kind, icon, title, range, list, sortDir) => {
+      const items = pick(list).sort((a, b) => sortDir * (a.end - b.end));
+      return `
+        <div class="dl-col ${kind}">
+          <div class="dl-col-head">
+            <i class="bi ${icon}"></i><span class="t">${title}</span><span class="range">${range}</span>
+            <span class="cnt">${items.length}件</span>
+          </div>
+          <div class="dl-list">${items.length ? items.map(it => row(it, kind)).join('') : '<div class="dl-empty"><i class="bi bi-check-circle" style="color:#43a047;margin-right:6px;"></i>該当なし</div>'}</div>
+        </div>`;
+    };
+
+    document.getElementById('deadline').innerHTML = `
+      <div class="summary-header">
+        <h2><i class="bi bi-alarm-fill" style="color:#0078d4;margin-right:8px;"></i>期限アラート</h2>
+        <span class="subtitle">未完了タスクを END 日で振り分け（今日 ${today.getFullYear()}/${mdw(today)}・週は月〜日）</span>
+      </div>
+      <div class="dl-who">${whoBtns}</div>
+      <div class="dl-cols">
+        ${col('over', 'bi-exclamation-octagon-fill', '締め切り超過', `〜${md(new Date(today - DAY))}`, buckets.over, 1)}
+        ${col('this', 'bi-hourglass-split', '今週', `${md(today)}〜${md(thisEnd)}`, buckets.this, 1)}
+        ${col('next', 'bi-calendar-week', '来週', `${md(nextMon)}〜${md(nextEnd)}`, buckets.next, 1)}
+      </div>`;
+
+    document.querySelectorAll('#deadline .dl-who button').forEach(b => b.addEventListener('click', () => {
+      deadlineWho = b.dataset.who;
+      renderDeadline(data);
+    }));
+  }
+
   // ─── チャート描画 ─────────────────────────────────────────────────────
   let vegaView  = null;
   let lastData  = null;   // 現在チャートに表示しているデータ（絞り込み後）
@@ -5323,11 +5506,13 @@
       document.getElementById('vis').innerHTML = EMPTY_MSG_HTML;
       document.getElementById('summary').innerHTML = '';
       document.getElementById('load').innerHTML = '';
+      if (currentTab === 'deadline') renderDeadline(filtered);
       return;
     }
     renderGantt(filtered);
     renderSummary(filtered);
     if (currentTab === 'summary') renderLoad(filtered);
+    if (currentTab === 'deadline') renderDeadline(filtered);
   }
 
   function resetFilters() {
@@ -5383,32 +5568,112 @@
     applyFilters();
   });
 
-  // ─── CSV読み込みイベント ──────────────────────────────────────────────
+  // ─── ファイル読み込み（CSV / Excel） ──────────────────────────────────
+  // Excel は task と end 列のあるシート（=管理表）を自動で探して読む。期限シート等は無視される
+  const DATE_COLS = ['start', 'end'];
+  function cellToStr(key, v) {
+    if (v == null) return '';
+    if (typeof v === 'boolean') return v ? 'TRUE' : '';
+    if (typeof v === 'number' && DATE_COLS.includes(key)) {
+      const p = XLSX.SSF.parse_date_code(v);   // Excelのシリアル値 → 年月日（タイムゾーンの影響なし）
+      return p ? `${p.y}/${p.m}/${p.d}` : '';
+    }
+    return String(v);
+  }
+  async function readXlsxRows(file) {
+    if (typeof XLSX === 'undefined') throw new Error('Excel読込ライブラリを読み込めませんでした（ネットワーク制限の可能性）。CSVで読み込んでください。');
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    for (const name of wb.SheetNames) {
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null, blankrows: false });
+      if (!aoa.length) continue;
+      const head = aoa[0].map(h => (h == null ? '' : String(h).trim()));
+      if (!head.includes('task') || !head.includes('end')) continue;
+      return aoa.slice(1)
+        .filter(r => r.some(v => v != null && v !== ''))
+        .map(r => Object.fromEntries(head.map((h, i) => [h, cellToStr(h, r[i])])));
+    }
+    throw new Error('task / end 列のあるシートが見つかりません。管理表のExcelか確認してください。');
+  }
+  function readCsvRows(file) {
+    // Shift-JIS / UTF-8 自動判定（UTF-8 BOM: EF BB BF）
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const b = new Uint8Array(ev.target.result);
+        const encoding = (b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) ? 'UTF-8' : 'Shift-JIS';
+        Papa.parse(file, { header: true, skipEmptyLines: true, encoding, complete: r => resolve(r.data), error: reject });
+      };
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(file.slice(0, 3));
+    });
+  }
+  async function loadFile(file) {
+    try {
+      const rows = /\.xlsx$/i.test(file.name) ? await readXlsxRows(file) : await readCsvRows(file);
+      const t = new Date(file.lastModified), p2 = n => String(n).padStart(2, '0');
+      // ファイルの最終更新日時を表示（データの鮮度が一目で分かるように）
+      document.getElementById('fileName').textContent = `${file.name}（更新 ${t.getMonth() + 1}/${t.getDate()} ${p2(t.getHours())}:${p2(t.getMinutes())}）`;
+      showTab('gantt');
+      loadData(rows.map(parseRow));
+    } catch (err) {
+      alert('読み込みに失敗しました：' + err.message);
+    }
+  }
+
+  // 前回のファイルを覚えて「再読込」1クリックで最新を読む（Edge/Chromeで直接開いたときのみ。
+  // Teamsタブ内（iframe）など非対応環境では従来どおりファイル選択）。OneDrive同期フォルダのファイルなら常に最新が読める
+  const canRemember = 'showOpenFilePicker' in window && window.self === window.top;
+  function idb(mode, fn) {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open('gantt', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('kv');
+      open.onsuccess = () => {
+        const tx = open.result.transaction('kv', mode);
+        const req = fn(tx.objectStore('kv'));
+        tx.oncomplete = () => resolve(req.result);
+        tx.onerror = () => reject(tx.error);
+      };
+      open.onerror = () => reject(open.error);
+    });
+  }
+  let lastHandle = null;
+  function showReload(handle) {
+    lastHandle = handle;
+    const b = document.getElementById('btnReload');
+    b.hidden = !handle;
+    if (handle) b.title = `前回のファイル（${handle.name}）を読み込み直す`;
+  }
+  document.getElementById('btnLoad').addEventListener('click', async () => {
+    if (!canRemember) { document.getElementById('csvFile').click(); return; }
+    try {
+      const [h] = await window.showOpenFilePicker({
+        types: [{ description: '管理表（CSV / Excel）', accept: { 'text/csv': ['.csv'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }]
+      });
+      idb('readwrite', s => s.put(h, 'lastFile')).catch(() => {});
+      showReload(h);
+      loadFile(await h.getFile());
+    } catch (err) {
+      if (err.name !== 'AbortError') document.getElementById('csvFile').click();   // ピッカー不可の環境は通常選択へ
+    }
+  });
+  document.getElementById('btnReload').addEventListener('click', async () => {
+    if (!lastHandle) return;
+    try {
+      if ((await lastHandle.queryPermission({ mode: 'read' })) !== 'granted' &&
+          (await lastHandle.requestPermission({ mode: 'read' })) !== 'granted') return;
+      loadFile(await lastHandle.getFile());
+    } catch (err) {
+      alert('前回のファイルを開けませんでした（移動・削除された可能性）。LOAD FILE から選び直してください。');
+      showReload(null);
+      idb('readwrite', s => s.delete('lastFile')).catch(() => {});
+    }
+  });
+  if (canRemember) idb('readonly', s => s.get('lastFile')).then(h => { if (h) showReload(h); }).catch(() => {});
+
   document.getElementById("csvFile").addEventListener("change", (e) => {
     const file = e.target.files[0];
-    if (!file) return;
-
-    document.getElementById("fileName").textContent = file.name;
-
-    // Shift-JIS / UTF-8 自動判定
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const bytes = new Uint8Array(ev.target.result);
-      // BOM確認 (UTF-8 BOM: EF BB BF)
-      const isUtf8Bom = bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF;
-      const encoding = isUtf8Bom ? "UTF-8" : "Shift-JIS";
-      Papa.parse(file, {
-        header:         true,
-        skipEmptyLines: true,
-        encoding:       encoding,
-        complete: (result) => {
-          const data = result.data.map(parseRow);
-          showTab('gantt');
-          loadData(data);
-        }
-      });
-    };
-    reader.readAsArrayBuffer(file.slice(0, 3));
+    if (file) loadFile(file);
+    e.target.value = '';   // 同じファイルを選び直しても反応するように
   });
 
   // ─── 初期表示（サンプルデータ） ──────────────────────────────────────
